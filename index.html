@@ -3,26 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Subway Surfers Retrô</title>
+    <title>Subway Runner 3D</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <div id="game-container">
         <header id="hud">
-            <div>DISTÂNCIA: <span id="score">0</span>m</div>
-            <div>MOEDAS: <span id="coins">0</span></div>
+            <div class="stat-box">DISTÂNCIA <span id="score">0000</span>m</div>
+            <div class="stat-box">MOEDAS <span id="coins">0</span></div>
         </header>
 
-        <canvas id="gameCanvas" width="360" height="540"></canvas>
+        <canvas id="gameCanvas" width="420" height="620"></canvas>
 
         <div id="overlay">
-            <h1 id="overlay-title">SUBWAY RETRÔ</h1>
+            <h1 id="overlay-title">SUBWAY RUNNER 3D</h1>
             <p id="overlay-text">
-                ⬅️ ➡️ Mudar de pista<br>
-                ⬆️ Saltar barreiras<br>
-                ⬇️ Deslizar por baixo
+                <strong>⬅️ ➡️</strong> Mudar de linha<br>
+                <strong>⬆️ / Espaço</strong> Saltar barreiras<br>
+                <strong>⬇️</strong> Deslizar por baixo
             </p>
-            <button id="start-btn" type="button">CORRER</button>
+            <button id="start-btn" type="button">CORRER AGORA</button>
         </div>
     </div>
 
@@ -36,9 +36,9 @@
         const overlayText = document.getElementById('overlay-text');
         const startBtn = document.getElementById('start-btn');
 
-        // Som retrô protegido
+        // Áudio realista sintetizado
         let audioCtx = null;
-        function playSound(freq, type, duration) {
+        function playSound(freq, type, duration, slideFreq = null) {
             try {
                 if (!audioCtx) {
                     const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -49,8 +49,11 @@
                 const gain = audioCtx.createGain();
                 osc.type = type;
                 osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                if (slideFreq) {
+                    osc.frequency.exponentialRampToValueAtTime(slideFreq, audioCtx.currentTime + duration);
+                }
                 gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
                 osc.connect(gain);
                 gain.connect(audioCtx.destination);
                 osc.start();
@@ -58,298 +61,199 @@
             } catch (e) {}
         }
 
-        // Configuração das 3 pistas (Esquerda = 0, Centro = 1, Direita = 2)
-        const lanes = [75, 180, 285];
+        // Parâmetros de Perspetiva 3D
+        const HORIZON_Y = 210;
+        const VANISH_X = canvas.width / 2;
+        const CAMERA_Z = 180;
+        const MAX_Z = 1400;
+        const LANE_WIDTH_3D = 120; // Largura real de cada linha em unidades 3D
+
         let gameRunning = false;
         let distance = 0;
         let coins = 0;
-        let speed = 5;
-        let trackOffset = 0;
+        let speed = 14;
+        let runCycle = 0;
+        let worldOffset = 0;
         let obstacles = [];
         let coinList = [];
+        let particles = [];
+        let buildings = [];
         let animationId;
 
         const player = {
-            lane: 1,
-            x: lanes[1],
-            y: 430,
-            width: 36,
-            height: 54,
+            lane: 0, // -1 (Esquerda), 0 (Centro), 1 (Direita)
+            x3d: 0,
+            y3d: 0,
+            z3d: 140,
             state: 'running', // 'running', 'jumping', 'sliding'
             actionTimer: 0
         };
 
-        // Controlos de Teclado
+        // Gerar edifícios de fundo
+        for (let z = 100; z < MAX_Z; z += 180) {
+            buildings.push({
+                z,
+                leftH: 140 + Math.random() * 140,
+                rightH: 140 + Math.random() * 140,
+                leftColor: `hsl(${210 + Math.random() * 20}, 25%, ${22 + Math.random() * 12}%)`,
+                rightColor: `hsl(${210 + Math.random() * 20}, 25%, ${22 + Math.random() * 12}%)`
+            });
+        }
+
+        // Projeção 3D -> 2D
+        function project(x3d, y3d, z3d) {
+            const scale = CAMERA_Z / (CAMERA_Z + z3d);
+            const x2d = VANISH_X + x3d * scale;
+            const y2d = HORIZON_Y + (160 - y3d) * scale;
+            return { x: x2d, y: y2d, scale };
+        }
+
+        // Controlos
         document.addEventListener('keydown', (e) => {
             if (!gameRunning) return;
 
-            if (e.key === 'ArrowLeft' || e.key === 'a') {
-                if (player.lane > 0) {
-                    player.lane--;
-                    playSound(300, 'triangle', 0.08);
-                }
-            } else if (e.key === 'ArrowRight' || e.key === 'd') {
-                if (player.lane < 2) {
-                    player.lane++;
-                    playSound(300, 'triangle', 0.08);
-                }
-            } else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') {
-                if (player.state === 'running') {
-                    player.state = 'jumping';
-                    player.actionTimer = 38;
-                    playSound(550, 'square', 0.15);
-                }
-            } else if (e.key === 'ArrowDown' || e.key === 's') {
-                if (player.state !== 'sliding') {
-                    player.state = 'sliding';
-                    player.actionTimer = 35;
-                    playSound(220, 'sawtooth', 0.15);
-                }
+            if ((e.key === 'ArrowLeft' || e.key === 'a') && player.lane > -1) {
+                player.lane--;
+                playSound(260, 'sine', 0.1, 420);
+            } else if ((e.key === 'ArrowRight' || e.key === 'd') && player.lane < 1) {
+                player.lane++;
+                playSound(260, 'sine', 0.1, 420);
+            } else if ((e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') && player.state === 'running') {
+                player.state = 'jumping';
+                player.actionTimer = 34;
+                playSound(220, 'triangle', 0.22, 580);
+            } else if ((e.key === 'ArrowDown' || e.key === 's') && player.state !== 'sliding') {
+                player.state = 'sliding';
+                player.actionTimer = 32;
+                playSound(380, 'sine', 0.2, 140);
             }
         });
 
-        function drawTracks() {
-            // Fundo de gravilha
-            ctx.fillStyle = '#3d3d3d';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            // Plataformas laterais
-            ctx.fillStyle = '#ff9f1a';
-            ctx.fillRect(0, 0, 16, canvas.height);
-            ctx.fillRect(canvas.width - 16, 0, 16, canvas.height);
-
-            trackOffset = (trackOffset + speed) % 30;
-
-            lanes.forEach(laneX => {
-                // Travessas de madeira
-                ctx.fillStyle = '#5c4033';
-                for (let y = -30; y < canvas.height; y += 30) {
-                    ctx.fillRect(laneX - 28, y + trackOffset, 56, 8);
-                }
-                // Trilhos de metal
-                ctx.fillStyle = '#b2bec3';
-                ctx.fillRect(laneX - 20, 0, 5, canvas.height);
-                ctx.fillRect(laneX + 15, 0, 5, canvas.height);
-            });
-        }
-
-        function drawPlayer() {
-            // Suavizar movimento lateral entre pistas
-            const targetX = lanes[player.lane];
-            player.x += (targetX - player.x) * 0.25;
-
-            ctx.save();
-            let drawY = player.y;
-            let drawW = player.width;
-            let drawH = player.height;
-
-            // Sombra no chão
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-            ctx.fillRect(player.x - 16, player.y + 46, 32, 10);
-
-            if (player.state === 'jumping') {
-                // Efeito de altura no salto
-                const jumpArc = Math.sin((player.actionTimer / 38) * Math.PI);
-                drawY -= jumpArc * 45;
-                drawW += jumpArc * 10;
-                drawH += jumpArc * 10;
-            } else if (player.state === 'sliding') {
-                // Agachado no chão
-                drawY += 24;
-                drawH = 26;
-            }
-
-            const left = player.x - drawW / 2;
-
-            // Mochila / Casaco
-            ctx.fillStyle = '#0984e3';
-            ctx.fillRect(left, drawY + 14, drawW, drawH - 22);
-
-            // Calças
-            ctx.fillStyle = '#2d3436';
-            ctx.fillRect(left + 4, drawY + drawH - 12, drawW - 8, 12);
-
-            // Cabeça e Boné Vermelho (estilo Jake)
-            ctx.fillStyle = '#ffeaa7';
-            ctx.fillRect(left + 6, drawY, drawW - 12, 16);
-            ctx.fillStyle = '#d63031';
-            ctx.fillRect(left + 4, drawY - 4, drawW - 8, 8);
-
-            ctx.restore();
-        }
-
-        function spawnObjects() {
-            if (Math.random() < 0.035) {
-                const lane = Math.floor(Math.random() * 3);
-                // Evitar sobreposição próxima
-                const tooClose = obstacles.some(o => o.lane === lane && o.y < 140);
-                if (!tooClose) {
-                    const types = ['train', 'jump_barrier', 'slide_barrier'];
-                    const type = types[Math.floor(Math.random() * types.length)];
-                    obstacles.push({ lane, x: lanes[lane], y: -120, type });
-                }
-            }
-
-            // Gerar moedas
-            if (Math.random() < 0.04) {
-                const lane = Math.floor(Math.random() * 3);
-                const busy = obstacles.some(o => o.lane === lane && o.y < 90);
-                if (!busy) {
-                    coinList.push({ lane, x: lanes[lane], y: -30 });
-                }
+        function createDust(x3d, z3d, color = 'rgba(220, 210, 190, 0.6)') {
+            for (let i = 0; i < 4; i++) {
+                particles.push({
+                    x: x3d + (Math.random() - 0.5) * 20,
+                    y: 4,
+                    z: z3d,
+                    vx: (Math.random() - 0.5) * 3,
+                    vy: 1 + Math.random() * 2,
+                    life: 18,
+                    color
+                });
             }
         }
 
-        function drawObstacle(o) {
-            if (o.type === 'train') {
-                // Comboio inteiro (tens de desviar para outra pista)
-                ctx.fillStyle = '#e17055';
-                ctx.fillRect(o.x - 30, o.y - 70, 60, 120);
-                ctx.fillStyle = '#fab1a0';
-                ctx.fillRect(o.x - 24, o.y - 60, 48, 100);
-                // Janela frontal
-                ctx.fillStyle = '#2d3436';
-                ctx.fillRect(o.x - 22, o.y + 20, 44, 18);
-                // Faróis
-                ctx.fillStyle = '#ffeaa7';
-                ctx.fillRect(o.x - 22, o.y + 42, 10, 6);
-                ctx.fillRect(o.x + 12, o.y + 42, 10, 6);
-            } else if (o.type === 'jump_barrier') {
-                // Barreira baixa (tens de SALTAR ⬆️)
-                ctx.fillStyle = '#d63031';
-                ctx.fillRect(o.x - 32, o.y, 64, 22);
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(o.x - 24, o.y + 5, 14, 12);
-                ctx.fillRect(o.x + 10, o.y + 5, 14, 12);
-            } else if (o.type === 'slide_barrier') {
-                // Barreira alta com postes (tens de DESLIZAR ⬇️)
-                ctx.fillStyle = '#636e72';
-                ctx.fillRect(o.x - 32, o.y - 25, 6, 45);
-                ctx.fillRect(o.x + 26, o.y - 25, 6, 45);
-                ctx.fillStyle = '#fdcb6e';
-                ctx.fillRect(o.x - 34, o.y - 25, 68, 22);
-                ctx.fillStyle = '#2d3436';
-                ctx.fillRect(o.x - 20, o.y - 18, 40, 8);
-            }
-        }
+        function drawEnvironment() {
+            // Céu com gradiente realista de fim de tarde
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, HORIZON_Y);
+            skyGrad.addColorStop(0, '#1e3c72');
+            skyGrad.addColorStop(0.6, '#2a5298');
+            skyGrad.addColorStop(1, '#f39c12');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, canvas.width, HORIZON_Y);
 
-        function update() {
-            if (!gameRunning) return;
+            // Sol no horizonte
+            ctx.fillStyle = 'rgba(255, 234, 167, 0.85)';
+            ctx.beginPath();
+            ctx.arc(VANISH_X, HORIZON_Y - 12, 36, 0, Math.PI * 2);
+            ctx.fill();
 
-            distance += speed * 0.1;
-            speed = 5 + Math.floor(distance / 150) * 0.6;
-            scoreEl.textContent = Math.floor(distance);
+            // Chão de gravilha com gradiente de profundidade
+            const groundGrad = ctx.createLinearGradient(0, HORIZON_Y, 0, canvas.height);
+            groundGrad.addColorStop(0, '#2c3e50');
+            groundGrad.addColorStop(0.3, '#4a4e54');
+            groundGrad.addColorStop(1, '#2f3237');
+            ctx.fillStyle = groundGrad;
+            ctx.fillRect(0, HORIZON_Y, canvas.width, canvas.height - HORIZON_Y);
 
-            // Temporizador de salto / deslize
-            if (player.actionTimer > 0) {
-                player.actionTimer--;
-                if (player.actionTimer === 0) {
-                    player.state = 'running';
-                }
-            }
+            // Edifícios laterais em 3D
+            buildings.sort((a, b) => b.z - a.z).forEach(b => {
+                const pNear = project(260, 0, b.z);
+                const pFar = project(260, 0, b.z + 150);
+                const pLeftNear = project(-260, 0, b.z);
+                const pLeftFar = project(-260, 0, b.z + 150);
 
-            spawnObjects();
-
-            // Atualizar obstáculos e verificar colisões
-            for (let i = obstacles.length - 1; i >= 0; i--) {
-                let o = obstacles[i];
-                o.y += speed;
-
-                // Zona de colisão
-                if (o.lane === player.lane && o.y > player.y - 15 && o.y < player.y + 35) {
-                    let hit = false;
-                    if (o.type === 'train') hit = true;
-                    if (o.type === 'jump_barrier' && player.state !== 'jumping') hit = true;
-                    if (o.type === 'slide_barrier' && player.state !== 'sliding') hit = true;
-
-                    if (hit) {
-                        playSound(110, 'sawtooth', 0.4);
-                        gameOver();
-                        return;
-                    }
-                }
-
-                if (o.y > canvas.height + 100) {
-                    obstacles.splice(i, 1);
-                }
-            }
-
-            // Atualizar moedas
-            for (let i = coinList.length - 1; i >= 0; i--) {
-                let c = coinList[i];
-                c.y += speed;
-
-                if (c.lane === player.lane && Math.abs(c.y - (player.y + 20)) < 30) {
-                    coins++;
-                    coinsEl.textContent = coins;
-                    playSound(880, 'sine', 0.08);
-                    coinList.splice(i, 1);
-                    continue;
-                }
-
-                if (c.y > canvas.height + 30) {
-                    coinList.splice(i, 1);
-                }
-            }
-        }
-
-        function draw() {
-            drawTracks();
-
-            // Desenhar moedas
-            coinList.forEach(c => {
-                ctx.fillStyle = '#ffeaa7';
+                // Edifício Esquerdo
+                ctx.fillStyle = b.leftColor;
                 ctx.beginPath();
-                ctx.arc(c.x, c.y, 10, 0, Math.PI * 2);
+                ctx.moveTo(0, pLeftNear.y - b.leftH * pLeftNear.scale);
+                ctx.lineTo(pLeftNear.x, pLeftNear.y - b.leftH * pLeftNear.scale);
+                ctx.lineTo(pLeftFar.x, pLeftFar.y - b.leftH * pLeftFar.scale);
+                ctx.lineTo(0, pLeftFar.y - b.leftH * pLeftFar.scale);
                 ctx.fill();
-                ctx.strokeStyle = '#fdcb6e';
-                ctx.lineWidth = 3;
-                ctx.stroke();
+                ctx.fillRect(0, pLeftNear.y - b.leftH * pLeftNear.scale, pLeftNear.x, b.leftH * pLeftNear.scale + 40);
+
+                // Edifício Direito
+                ctx.fillStyle = b.rightColor;
+                ctx.fillRect(pNear.x, pNear.y - b.rightH * pNear.scale, canvas.width - pNear.x, b.rightH * pNear.scale + 40);
             });
 
-            obstacles.forEach(drawObstacle);
-            drawPlayer();
+            // Muros laterais da via férrea
+            const wallLNear = project(-200, 0, 0);
+            const wallLFar = project(-200, 0, MAX_Z);
+            const wallRNear = project(200, 0, 0);
+            const wallRFar = project(200, 0, MAX_Z);
+
+            ctx.fillStyle = '#7f8c8d';
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height);
+            ctx.lineTo(wallLNear.x, wallLNear.y);
+            ctx.lineTo(wallLFar.x, wallLFar.y);
+            ctx.lineTo(0, HORIZON_Y);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(canvas.width, canvas.height);
+            ctx.lineTo(wallRNear.x, wallRNear.y);
+            ctx.lineTo(wallRFar.x, wallRFar.y);
+            ctx.lineTo(canvas.width, HORIZON_Y);
+            ctx.fill();
+
+            // Travessas de madeira e trilhos metálicos em perspetiva
+            worldOffset = (worldOffset + speed) % 50;
+            for (let z = MAX_Z; z > 0; z -= 50) {
+                const realZ = z - worldOffset;
+                if (realZ <= 0) continue;
+
+                [-1, 0, 1].forEach(lane => {
+                    const lx = lane * LANE_WIDTH_3D;
+                    const p1 = project(lx - 34, 0, realZ);
+                    const p2 = project(lx + 34, 0, realZ);
+                    const p3 = project(lx + 34, 0, realZ + 12);
+                    const p4 = project(lx - 34, 0, realZ + 12);
+
+                    ctx.fillStyle = '#4e342e';
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.lineTo(p3.x, p3.y);
+                    ctx.lineTo(p4.x, p4.y);
+                    ctx.fill();
+                });
+            }
+
+            // Trilhos contínuos de aço brilhante
+            [-1, 0, 1].forEach(lane => {
+                const lx = lane * LANE_WIDTH_3D;
+                [-24, 24].forEach(offset => {
+                    const near = project(lx + offset, 1, 0);
+                    const far = project(lx + offset, 1, MAX_Z);
+                    ctx.strokeStyle = '#bdc3c7';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(near.x, near.y);
+                    ctx.lineTo(far.x, far.y);
+                    ctx.stroke();
+                });
+            });
+
+            // Névoa suave no horizonte para profundidade
+            const fogGrad = ctx.createLinearGradient(0, HORIZON_Y - 10, 0, HORIZON_Y + 70);
+            fogGrad.addColorStop(0, 'rgba(243, 156, 18, 0.45)');
+            fogGrad.addColorStop(1, 'rgba(44, 62, 80, 0)');
+            ctx.fillStyle = fogGrad;
+            ctx.fillRect(0, HORIZON_Y - 10, canvas.width, 80);
         }
 
-        function gameLoop() {
-            update();
-            draw();
-            if (gameRunning) animationId = requestAnimationFrame(gameLoop);
-        }
-
-        function startGame() {
-            if (animationId) cancelAnimationFrame(animationId);
-            distance = 0;
-            coins = 0;
-            speed = 5;
-            obstacles = [];
-            coinList = [];
-            player.lane = 1;
-            player.x = lanes[1];
-            player.state = 'running';
-            player.actionTimer = 0;
-            gameRunning = true;
-
-            scoreEl.textContent = '0';
-            coinsEl.textContent = '0';
-            overlay.style.display = 'none';
-
-            playSound(440, 'square', 0.15);
-            gameLoop();
-        }
-
-        function gameOver() {
-            gameRunning = false;
-            cancelAnimationFrame(animationId);
-            overlayTitle.textContent = 'APARELHADO!';
-            overlayText.innerHTML = `Distância: ${Math.floor(distance)}m<br>Moedas: ${coins}`;
-            startBtn.textContent = 'CORRER DE NOVO';
-            overlay.style.display = 'flex';
-        }
-
-        startBtn.addEventListener('click', startGame);
-        drawTracks();
-        drawPlayer();
-    </script>
-</body>
-</html>
+        function drawTrain3D(o) {
+            const zFront = o.z;

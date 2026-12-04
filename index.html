@@ -257,3 +257,429 @@
 
         function drawTrain3D(o) {
             const zFront = o.z;
+            const zBack = o.z + 240;
+            const w = 44;
+            const h = 95;
+
+            const fBL = project(o.x - w, 0, zFront);
+            const fBR = project(o.x + w, 0, zFront);
+            const fTL = project(o.x - w, h, zFront);
+            const fTR = project(o.x + w, h, zFront);
+
+            const bTL = project(o.x - w, h, zBack);
+            const bTR = project(o.x + w, h, zBack);
+            const bBL = project(o.x - w, 0, zBack);
+            const bBR = project(o.x + w, 0, zBack);
+
+            // Sombra debaixo do comboio
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.beginPath();
+            ctx.moveTo(fBL.x - 6, fBL.y);
+            ctx.lineTo(fBR.x + 6, fBR.y);
+            ctx.lineTo(bBR.x + 6, bBR.y);
+            ctx.lineTo(bBL.x - 6, bBL.y);
+            ctx.fill();
+
+            // Lateral visível (dependendo da linha)
+            ctx.fillStyle = '#922b21';
+            if (o.lane >= 0) {
+                ctx.beginPath();
+                ctx.moveTo(fBL.x, fBL.y);
+                ctx.lineTo(bBL.x, bBL.y);
+                ctx.lineTo(bTL.x, bTL.y);
+                ctx.lineTo(fTL.x, fTL.y);
+                ctx.fill();
+            }
+            if (o.lane <= 0) {
+                ctx.beginPath();
+                ctx.moveTo(fBR.x, fBR.y);
+                ctx.lineTo(bBR.x, bBR.y);
+                ctx.lineTo(bTR.x, bTR.y);
+                ctx.lineTo(fTR.x, fTR.y);
+                ctx.fill();
+            }
+
+            // Tejadilho 3D
+            ctx.fillStyle = '#e5e7e9';
+            ctx.beginPath();
+            ctx.moveTo(fTL.x, fTL.y);
+            ctx.lineTo(fTR.x, fTR.y);
+            ctx.lineTo(bTR.x, bTR.y);
+            ctx.lineTo(bTL.x, bTL.y);
+            ctx.fill();
+
+            // Frente do comboio com gradiente metálico
+            const frontGrad = ctx.createLinearGradient(fTL.x, fTL.y, fBL.x, fBL.y);
+            frontGrad.addColorStop(0, '#ec7063');
+            frontGrad.addColorStop(0.5, '#c0392b');
+            frontGrad.addColorStop(1, '#78281f');
+            ctx.fillStyle = frontGrad;
+            ctx.beginPath();
+            ctx.moveTo(fBL.x, fBL.y);
+            ctx.lineTo(fBR.x, fBR.y);
+            ctx.lineTo(fTR.x, fTR.y);
+            ctx.lineTo(fTL.x, fTL.y);
+            ctx.fill();
+
+            // Para-brisas escuro com reflexo
+            const winTL = project(o.x - w + 8, h - 12, zFront);
+            const winTR = project(o.x + w - 8, h - 12, zFront);
+            const winBL = project(o.x - w + 8, h - 42, zFront);
+            const winBR = project(o.x + w - 8, h - 42, zFront);
+
+            ctx.fillStyle = '#1b2631';
+            ctx.beginPath();
+            ctx.moveTo(winBL.x, winBL.y);
+            ctx.lineTo(winBR.x, winBR.y);
+            ctx.lineTo(winTR.x, winTR.y);
+            ctx.lineTo(winTL.x, winTL.y);
+            ctx.fill();
+
+            // Faróis brilhantes
+            const lightL = project(o.x - w + 14, 18, zFront);
+            const lightR = project(o.x + w - 14, 18, zFront);
+            ctx.fillStyle = '#fff9c4';
+            ctx.shadowColor = '#fff176';
+            ctx.shadowBlur = 12;
+            ctx.beginPath();
+            ctx.arc(lightL.x, lightL.y, 6 * lightL.scale, 0, Math.PI * 2);
+            ctx.arc(lightR.x, lightR.y, 6 * lightR.scale, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+
+        function drawBarrier3D(o) {
+            const w = 46;
+            if (o.type === 'jump_barrier') {
+                // Barreira baixa de obras (saltar)
+                const bL = project(o.x - w, 0, o.z);
+                const bR = project(o.x + w, 0, o.z);
+                const tL = project(o.x - w, 36, o.z);
+                const tR = project(o.x + w, 36, o.z);
+
+                // Postes metálicos
+                ctx.fillStyle = '#566573';
+                ctx.fillRect(bL.x, tL.y, 6 * bL.scale, bL.y - tL.y);
+                ctx.fillRect(bR.x - 6 * bR.scale, tR.y, 6 * bR.scale, bR.y - tR.y);
+
+                // Prancha vermelha e branca
+                ctx.fillStyle = '#e74c3c';
+                ctx.fillRect(tL.x, tL.y, tR.x - tL.x, 18 * tL.scale);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(tL.x + (tR.x - tL.x) * 0.2, tL.y, (tR.x - tL.x) * 0.2, 18 * tL.scale);
+                ctx.fillRect(tL.x + (tR.x - tL.x) * 0.6, tL.y, (tR.x - tL.x) * 0.2, 18 * tL.scale);
+            } else {
+                // Barreira alta (deslizar por baixo)
+                const bL = project(o.x - w, 0, o.z);
+                const bR = project(o.x + w, 0, o.z);
+                const tL = project(o.x - w, 85, o.z);
+                const tR = project(o.x + w, 85, o.z);
+                const midL = project(o.x - w, 46, o.z);
+
+                // Postes laterais altos
+                ctx.fillStyle = '#2c3e50';
+                ctx.fillRect(bL.x, tL.y, 7 * bL.scale, bL.y - tL.y);
+                ctx.fillRect(bR.x - 7 * bR.scale, tR.y, 7 * bR.scale, bR.y - tR.y);
+
+                // Placa superior
+                ctx.fillStyle = '#f39c12';
+                ctx.fillRect(tL.x, tL.y, tR.x - tL.x, midL.y - tL.y);
+                ctx.strokeStyle = '#2c3e50';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(tL.x, tL.y, tR.x - tL.x, midL.y - tL.y);
+            }
+        }
+
+        function drawCoin3D(c) {
+            const p = project(c.x, 26, c.z);
+            const spin = Math.abs(Math.cos(Date.now() * 0.006 + c.z * 0.02));
+            const rx = Math.max(3, 14 * p.scale * spin);
+            const ry = 14 * p.scale;
+
+            // Sombra no chão
+            const shadowP = project(c.x, 0, c.z);
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.beginPath();
+            ctx.ellipse(shadowP.x, shadowP.y, 10 * shadowP.scale, 4 * shadowP.scale, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Moeda dourada 3D
+            ctx.fillStyle = '#f1c40f';
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#d35400';
+            ctx.lineWidth = 2 * p.scale;
+            ctx.stroke();
+
+            // Brilho interior
+            ctx.fillStyle = '#fff9c4';
+            ctx.beginPath();
+            ctx.ellipse(p.x - rx * 0.2, p.y - ry * 0.2, rx * 0.4, ry * 0.4, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawPlayer3D() {
+            const targetX = player.lane * LANE_WIDTH_3D;
+            player.x3d += (targetX - player.x3d) * 0.24;
+
+            if (player.state === 'jumping') {
+                const progress = 1 - (player.actionTimer / 34);
+                player.y3d = Math.sin(progress * Math.PI) * 75;
+            } else {
+                player.y3d = 0;
+            }
+
+            const shadowPos = project(player.x3d, 0, player.z3d);
+            const shadowScale = Math.max(0.4, 1 - player.y3d / 120);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+            ctx.beginPath();
+            ctx.ellipse(shadowPos.x, shadowPos.y, 24 * shadowPos.scale * shadowScale, 9 * shadowPos.scale * shadowScale, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const base = project(player.x3d, player.y3d, player.z3d);
+            const s = base.scale;
+            const isSliding = player.state === 'sliding';
+            const swing = Math.sin(runCycle) * 10 * s;
+
+            ctx.save();
+            ctx.translate(base.x, base.y);
+
+            if (isSliding) {
+                // Pose de deslize realista
+                ctx.fillStyle = '#2c3e50';
+                ctx.fillRect(-16 * s, -16 * s, 32 * s, 14 * s);
+                ctx.fillStyle = '#2980b9';
+                ctx.fillRect(-14 * s, -30 * s, 28 * s, 16 * s);
+                // Cabeça e boné
+                ctx.fillStyle = '#f5cba7';
+                ctx.beginPath();
+                ctx.arc(0, -36 * s, 9 * s, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#e74c3c';
+                ctx.fillRect(-10 * s, -44 * s, 20 * s, 6 * s);
+            } else {
+                // Pernas animadas a correr
+                ctx.fillStyle = '#1f2d3d';
+                ctx.fillRect(-11 * s, -28 * s + swing * 0.5, 9 * s, 24 * s - swing * 0.5);
+                ctx.fillRect(2 * s, -28 * s - swing * 0.5, 9 * s, 24 * s + swing * 0.5);
+
+                // Ténis brancos
+                ctx.fillStyle = '#ecf0f1';
+                ctx.fillRect(-12 * s, -6 * s + swing * 0.5, 11 * s, 6 * s);
+                ctx.fillRect(1 * s, -6 * s - swing * 0.5, 11 * s, 6 * s);
+
+                // Casaco azul com volume
+                ctx.fillStyle = '#2980b9';
+                ctx.beginPath();
+                ctx.roundRect(-15 * s, -58 * s, 30 * s, 32 * s, 6 * s);
+                ctx.fill();
+
+                // Mochila
+                ctx.fillStyle = '#e67e22';
+                ctx.beginPath();
+                ctx.roundRect(-11 * s, -54 * s, 22 * s, 22 * s, 4 * s);
+                ctx.fill();
+
+                // Braços a balançar
+                ctx.fillStyle = '#3498db';
+                ctx.fillRect(-20 * s, -54 * s - swing * 0.6, 6 * s, 20 * s);
+                ctx.fillRect(14 * s, -54 * s + swing * 0.6, 6 * s, 20 * s);
+
+                // Cabeça e Boné para trás
+                ctx.fillStyle = '#f5cba7';
+                ctx.beginPath();
+                ctx.arc(0, -68 * s, 10 * s, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.arc(0, -71 * s, 10.5 * s, Math.PI, 0);
+                ctx.fill();
+                ctx.fillRect(-7 * s, -72 * s, 14 * s, 4 * s);
+            }
+
+            ctx.restore();
+        }
+
+        function spawnObjects() {
+            if (Math.random() < 0.04) {
+                const lane = [-1, 0, 1][Math.floor(Math.random() * 3)];
+                const tooClose = obstacles.some(o => o.lane === lane && o.z > MAX_Z - 360);
+                if (!tooClose) {
+                    const types = ['train', 'jump_barrier', 'slide_barrier'];
+                    const type = types[Math.floor(Math.random() * types.length)];
+                    obstacles.push({ lane, x: lane * LANE_WIDTH_3D, z: MAX_Z, type });
+                }
+            }
+
+            if (Math.random() < 0.055) {
+                const lane = [-1, 0, 1][Math.floor(Math.random() * 3)];
+                const busy = obstacles.some(o => o.lane === lane && o.z > MAX_Z - 260);
+                if (!busy) {
+                    coinList.push({ lane, x: lane * LANE_WIDTH_3D, z: MAX_Z });
+                }
+            }
+        }
+
+        function update() {
+            if (!gameRunning) return;
+
+            distance += speed * 0.08;
+            speed = 14 + Math.floor(distance / 120) * 1.2;
+            runCycle += 0.28;
+            scoreEl.textContent = String(Math.floor(distance)).padStart(4, '0');
+
+            // Poeira nos pés ao correr
+            if (player.state === 'running' && Math.random() < 0.35) {
+                createDust(player.x3d, player.z3d);
+            }
+
+            // Atualizar edifícios
+            buildings.forEach(b => {
+                b.z -= speed;
+                if (b.z < 10) b.z += MAX_Z;
+            });
+
+            // Temporizador de ação
+            if (player.actionTimer > 0) {
+                player.actionTimer--;
+                if (player.actionTimer === 0) {
+                    if (player.state === 'jumping') createDust(player.x3d, player.z3d);
+                    player.state = 'running';
+                }
+            }
+
+            spawnObjects();
+
+            // Atualizar obstáculos
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const o = obstacles[i];
+                o.z -= speed;
+
+                const zDepth = o.type === 'train' ? 220 : 25;
+                if (o.lane === player.lane && o.z < player.z3d + 20 && o.z + zDepth > player.z3d - 10) {
+                    let hit = false;
+                    if (o.type === 'train' && player.y3d < 70) hit = true;
+                    if (o.type === 'jump_barrier' && player.y3d < 30) hit = true;
+                    if (o.type === 'slide_barrier' && player.state !== 'sliding') hit = true;
+
+                    if (hit) {
+                        playSound(140, 'sawtooth', 0.45, 50);
+                        gameOver();
+                        return;
+                    }
+                }
+
+                if (o.z + zDepth < -50) {
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            // Atualizar moedas
+            for (let i = coinList.length - 1; i >= 0; i--) {
+                const c = coinList[i];
+                c.z -= speed;
+
+                if (c.lane === player.lane && Math.abs(c.z - player.z3d) < 35) {
+                    coins++;
+                    coinsEl.textContent = coins;
+                    playSound(780, 'sine', 0.12, 1180);
+                    createDust(c.x, c.z, 'rgba(241, 196, 15, 0.8)');
+                    coinList.splice(i, 1);
+                    continue;
+                }
+
+                if (c.z < -20) {
+                    coinList.splice(i, 1);
+                }
+            }
+
+            // Atualizar partículas
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const pt = particles[i];
+                pt.x += pt.vx;
+                pt.y += pt.vy;
+                pt.z -= speed * 0.5;
+                pt.life--;
+                if (pt.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function draw() {
+            drawEnvironment();
+
+            // Ordenar tudo por profundidade Z (do mais longe para o mais perto)
+            const renderQueue = [];
+            obstacles.forEach(o => renderQueue.push({ z: o.z, kind: 'obs', data: o }));
+            coinList.forEach(c => renderQueue.push({ z: c.z, kind: 'coin', data: c }));
+            renderQueue.push({ z: player.z3d, kind: 'player' });
+
+            renderQueue.sort((a, b) => b.z - a.z);
+
+            renderQueue.forEach(item => {
+                if (item.kind === 'obs') {
+                    if (item.data.type === 'train') drawTrain3D(item.data);
+                    else drawBarrier3D(item.data);
+                } else if (item.kind === 'coin') {
+                    drawCoin3D(item.data);
+                } else if (item.kind === 'player') {
+                    drawPlayer3D();
+                }
+            });
+
+            // Partículas de poeira e brilho
+            particles.forEach(pt => {
+                const p = project(pt.x, pt.y, pt.z);
+                ctx.fillStyle = pt.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 4 * p.scale, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            if (gameRunning) animationId = requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            if (animationId) cancelAnimationFrame(animationId);
+            distance = 0;
+            coins = 0;
+            speed = 14;
+            obstacles = [];
+            coinList = [];
+            particles = [];
+            player.lane = 0;
+            player.x3d = 0;
+            player.y3d = 0;
+            player.state = 'running';
+            player.actionTimer = 0;
+            gameRunning = true;
+
+            scoreEl.textContent = '0000';
+            coinsEl.textContent = '0';
+            overlay.style.display = 'none';
+
+            playSound(330, 'triangle', 0.2, 660);
+            gameLoop();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+            overlayTitle.textContent = 'FIM DA CORRIDA';
+            overlayText.innerHTML = `Distância: <strong>${Math.floor(distance)}m</strong><br>Moedas recolhidas: <strong>${coins}</strong>`;
+            startBtn.textContent = 'JOGAR NOVAMENTE';
+            overlay.style.display = 'flex';
+        }
+
+        startBtn.addEventListener('click', startGame);
+        drawEnvironment();
+        drawPlayer3D();
+    </script>
+</body>
+</html>

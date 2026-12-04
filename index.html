@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corrida Retrô - Desafio de Jogos</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-container">
+        <header id="hud">
+            <div>PONTOS: <span id="score">0</span></div>
+            <div>FASE: <span id="level">1</span></div>
+            <div>VIDAS: <span id="lives">❤️❤️❤️</span></div>
+        </header>
+
+        <canvas id="gameCanvas" width="320" height="480"></canvas>
+
+        <div id="overlay">
+            <h1 id="overlay-title">CORRIDA RETRÔ</h1>
+            <p id="overlay-text">Usa as setas ⬅️ e ➡️ para desviar!</p>
+            <button id="start-btn">JOGAR</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const levelEl = document.getElementById('level');
+        const livesEl = document.getElementById('lives');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayText = document.getElementById('overlay-text');
+        const startBtn = document.getElementById('start-btn');
+
+        // Áudio retrô simples via Web Audio API
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(freq, type, duration) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        // Variáveis do jogo
+        let gameRunning = false;
+        let score = 0;
+        let level = 1;
+        let lives = 3;
+        let speed = 4;
+        let roadOffset = 0;
+        let enemies = [];
+        let animationId;
+
+        const player = {
+            x: 140,
+            y: 390,
+            width: 40,
+            height: 64,
+            speed: 5
+        };
+
+        const keys = { ArrowLeft: false, ArrowRight: false };
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key in keys) keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key in keys) keys[e.key] = false;
+        });
+
+        function drawCar(x, y, color, isPlayer) {
+            // Corpo do carro (estilo pixel art)
+            ctx.fillStyle = color;
+            ctx.fillRect(x + 4, y, 32, 64);
+            ctx.fillRect(x, y + 12, 40, 40);
+
+            // Vidros
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(x + 8, y + (isPlayer ? 16 : 36), 24, 12);
+
+            // Rodas
+            ctx.fillStyle = '#000';
+            ctx.fillRect(x - 4, y + 8, 6, 14);
+            ctx.fillRect(x + 38, y + 8, 6, 14);
+            ctx.fillRect(x - 4, y + 42, 6, 14);
+            ctx.fillRect(x + 38, y + 42, 6, 14);
+
+            // Faróis
+            ctx.fillStyle = isPlayer ? '#fff200' : '#ff3838';
+            const lightY = isPlayer ? y : y + 60;
+            ctx.fillRect(x + 6, lightY, 6, 4);
+            ctx.fillRect(x + 28, lightY, 6, 4);
+        }
+
+        function drawRoad() {
+            // Asfalto
+            ctx.fillStyle = '#2f3542';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Bermas (estilo pixel)
+            ctx.fillStyle = '#2ed573';
+            ctx.fillRect(0, 0, 24, canvas.height);
+            ctx.fillRect(canvas.width - 24, 0, 24, canvas.height);
+
+            // Faixas da pista
+            ctx.fillStyle = '#ffffff';
+            roadOffset = (roadOffset + speed) % 40;
+            for (let y = -40; y < canvas.height; y += 40) {
+                ctx.fillRect(108, y + roadOffset, 6, 20);
+                ctx.fillRect(206, y + roadOffset, 6, 20);
+            }
+        }
+
+        function spawnEnemy() {
+            const lanes = [42, 140, 238];
+            const lane = lanes[Math.floor(Math.random() * lanes.length)];
+            const colors = ['#3742fa', '#ffa502', '#eccc68', '#a4b0be'];
+            const color = colors[Math.floor(Math.random() * colors.length)];
+            enemies.push({ x: lane, y: -70, width: 40, height: 64, color });
+        }
+
+        function update() {
+            if (!gameRunning) return;
+
+            // Movimento do jogador
+            if (keys.ArrowLeft && player.x > 28) player.x -= player.speed;
+            if (keys.ArrowRight && player.x < canvas.width - player.width - 28) player.x += player.speed;
+
+            // Gerar inimigos
+            if (Math.random() < 0.02 + (level * 0.005)) {
+                if (enemies.length === 0 || enemies[enemies.length - 1].y > 130) {
+                    spawnEnemy();
+                }
+            }
+
+            // Atualizar inimigos e colisões
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let e = enemies[i];
+                e.y += speed;
+
+                // Verificar colisão
+                if (
+                    player.x < e.x + e.width &&
+                    player.x + player.width > e.x &&
+                    player.y < e.y + e.height &&
+                    player.y + player.height > e.y
+                ) {
+                    enemies.splice(i, 1);
+                    lives--;
+                    playSound(120, 'sawtooth', 0.

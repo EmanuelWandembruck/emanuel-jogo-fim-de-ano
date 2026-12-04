@@ -153,4 +153,203 @@
                 drawY -= jumpArc * 45;
                 drawW += jumpArc * 10;
                 drawH += jumpArc * 10;
-            } else if (
+            } else if (player.state === 'sliding') {
+                // Agachado no chão
+                drawY += 24;
+                drawH = 26;
+            }
+
+            const left = player.x - drawW / 2;
+
+            // Mochila / Casaco
+            ctx.fillStyle = '#0984e3';
+            ctx.fillRect(left, drawY + 14, drawW, drawH - 22);
+
+            // Calças
+            ctx.fillStyle = '#2d3436';
+            ctx.fillRect(left + 4, drawY + drawH - 12, drawW - 8, 12);
+
+            // Cabeça e Boné Vermelho (estilo Jake)
+            ctx.fillStyle = '#ffeaa7';
+            ctx.fillRect(left + 6, drawY, drawW - 12, 16);
+            ctx.fillStyle = '#d63031';
+            ctx.fillRect(left + 4, drawY - 4, drawW - 8, 8);
+
+            ctx.restore();
+        }
+
+        function spawnObjects() {
+            if (Math.random() < 0.035) {
+                const lane = Math.floor(Math.random() * 3);
+                // Evitar sobreposição próxima
+                const tooClose = obstacles.some(o => o.lane === lane && o.y < 140);
+                if (!tooClose) {
+                    const types = ['train', 'jump_barrier', 'slide_barrier'];
+                    const type = types[Math.floor(Math.random() * types.length)];
+                    obstacles.push({ lane, x: lanes[lane], y: -120, type });
+                }
+            }
+
+            // Gerar moedas
+            if (Math.random() < 0.04) {
+                const lane = Math.floor(Math.random() * 3);
+                const busy = obstacles.some(o => o.lane === lane && o.y < 90);
+                if (!busy) {
+                    coinList.push({ lane, x: lanes[lane], y: -30 });
+                }
+            }
+        }
+
+        function drawObstacle(o) {
+            if (o.type === 'train') {
+                // Comboio inteiro (tens de desviar para outra pista)
+                ctx.fillStyle = '#e17055';
+                ctx.fillRect(o.x - 30, o.y - 70, 60, 120);
+                ctx.fillStyle = '#fab1a0';
+                ctx.fillRect(o.x - 24, o.y - 60, 48, 100);
+                // Janela frontal
+                ctx.fillStyle = '#2d3436';
+                ctx.fillRect(o.x - 22, o.y + 20, 44, 18);
+                // Faróis
+                ctx.fillStyle = '#ffeaa7';
+                ctx.fillRect(o.x - 22, o.y + 42, 10, 6);
+                ctx.fillRect(o.x + 12, o.y + 42, 10, 6);
+            } else if (o.type === 'jump_barrier') {
+                // Barreira baixa (tens de SALTAR ⬆️)
+                ctx.fillStyle = '#d63031';
+                ctx.fillRect(o.x - 32, o.y, 64, 22);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(o.x - 24, o.y + 5, 14, 12);
+                ctx.fillRect(o.x + 10, o.y + 5, 14, 12);
+            } else if (o.type === 'slide_barrier') {
+                // Barreira alta com postes (tens de DESLIZAR ⬇️)
+                ctx.fillStyle = '#636e72';
+                ctx.fillRect(o.x - 32, o.y - 25, 6, 45);
+                ctx.fillRect(o.x + 26, o.y - 25, 6, 45);
+                ctx.fillStyle = '#fdcb6e';
+                ctx.fillRect(o.x - 34, o.y - 25, 68, 22);
+                ctx.fillStyle = '#2d3436';
+                ctx.fillRect(o.x - 20, o.y - 18, 40, 8);
+            }
+        }
+
+        function update() {
+            if (!gameRunning) return;
+
+            distance += speed * 0.1;
+            speed = 5 + Math.floor(distance / 150) * 0.6;
+            scoreEl.textContent = Math.floor(distance);
+
+            // Temporizador de salto / deslize
+            if (player.actionTimer > 0) {
+                player.actionTimer--;
+                if (player.actionTimer === 0) {
+                    player.state = 'running';
+                }
+            }
+
+            spawnObjects();
+
+            // Atualizar obstáculos e verificar colisões
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let o = obstacles[i];
+                o.y += speed;
+
+                // Zona de colisão
+                if (o.lane === player.lane && o.y > player.y - 15 && o.y < player.y + 35) {
+                    let hit = false;
+                    if (o.type === 'train') hit = true;
+                    if (o.type === 'jump_barrier' && player.state !== 'jumping') hit = true;
+                    if (o.type === 'slide_barrier' && player.state !== 'sliding') hit = true;
+
+                    if (hit) {
+                        playSound(110, 'sawtooth', 0.4);
+                        gameOver();
+                        return;
+                    }
+                }
+
+                if (o.y > canvas.height + 100) {
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            // Atualizar moedas
+            for (let i = coinList.length - 1; i >= 0; i--) {
+                let c = coinList[i];
+                c.y += speed;
+
+                if (c.lane === player.lane && Math.abs(c.y - (player.y + 20)) < 30) {
+                    coins++;
+                    coinsEl.textContent = coins;
+                    playSound(880, 'sine', 0.08);
+                    coinList.splice(i, 1);
+                    continue;
+                }
+
+                if (c.y > canvas.height + 30) {
+                    coinList.splice(i, 1);
+                }
+            }
+        }
+
+        function draw() {
+            drawTracks();
+
+            // Desenhar moedas
+            coinList.forEach(c => {
+                ctx.fillStyle = '#ffeaa7';
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, 10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#fdcb6e';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            });
+
+            obstacles.forEach(drawObstacle);
+            drawPlayer();
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            if (gameRunning) animationId = requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            if (animationId) cancelAnimationFrame(animationId);
+            distance = 0;
+            coins = 0;
+            speed = 5;
+            obstacles = [];
+            coinList = [];
+            player.lane = 1;
+            player.x = lanes[1];
+            player.state = 'running';
+            player.actionTimer = 0;
+            gameRunning = true;
+
+            scoreEl.textContent = '0';
+            coinsEl.textContent = '0';
+            overlay.style.display = 'none';
+
+            playSound(440, 'square', 0.15);
+            gameLoop();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+            overlayTitle.textContent = 'APARELHADO!';
+            overlayText.innerHTML = `Distância: ${Math.floor(distance)}m<br>Moedas: ${coins}`;
+            startBtn.textContent = 'CORRER DE NOVO';
+            overlay.style.display = 'flex';
+        }
+
+        startBtn.addEventListener('click', startGame);
+        drawTracks();
+        drawPlayer();
+    </script>
+</body>
+</html>

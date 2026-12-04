@@ -26,7 +26,8 @@ MAX_Z = 1400
 LANE_WIDTH_3D = 120
 
 def project(x3d, y3d, z3d):
-    safe_z = max(-CAMERA_Z + 20, z3d)
+    # Impede escala gigante perto da câmara que causava o travamento
+    safe_z = max(20.0, z3d)
     scale = CAMERA_Z / (CAMERA_Z + safe_z)
     x2d = VANISH_X + x3d * scale
     y2d = HORIZON_Y + (160 - y3d) * scale
@@ -126,18 +127,18 @@ def draw_environment():
             pygame.draw.rect(screen, b["right_color"], (px_r, py_r - rh, WIDTH - px_r, rh + 40))
 
     # Muros laterais da via
-    wln_x, wln_y, _ = project(-200, 0, 0)
+    wln_x, wln_y, _ = project(-200, 0, 20)
     wlf_x, wlf_y, _ = project(-200, 0, MAX_Z)
-    wrn_x, wrn_y, _ = project(200, 0, 0)
+    wrn_x, wrn_y, _ = project(200, 0, 20)
     wrf_x, wrf_y, _ = project(200, 0, MAX_Z)
 
     pygame.draw.polygon(screen, (127, 140, 141), [(0, HEIGHT), (wln_x, wln_y), (wlf_x, wlf_y), (0, HORIZON_Y)])
     pygame.draw.polygon(screen, (127, 140, 141), [(WIDTH, HEIGHT), (wrn_x, wrn_y), (wrf_x, wrf_y), (WIDTH, HORIZON_Y)])
 
     # Travessas de madeira
-    for z in range(MAX_Z, 0, -50):
+    for z in range(MAX_Z, 20, -50):
         real_z = z - world_offset
-        if real_z <= 0:
+        if real_z <= 20:
             continue
         for lane in (-1, 0, 1):
             lx = lane * LANE_WIDTH_3D
@@ -153,14 +154,15 @@ def draw_environment():
     for lane in (-1, 0, 1):
         lx = lane * LANE_WIDTH_3D
         for offset in (-24, 24):
-            near = project(lx + offset, 1, 0)
+            near = project(lx + offset, 1, 20)
             far = project(lx + offset, 1, MAX_Z)
             pygame.draw.line(screen, (189, 195, 199), (near[0], near[1]), (far[0], far[1]), 3)
 
 def draw_train_3d(o):
-    z_front = max(-120.0, o["z"])
+    # Corta o desenho antes de passar pela câmara para evitar polígonos gigantes
+    z_front = max(25.0, o["z"])
     z_back = o["z"] + 240.0
-    if z_back < -120:
+    if z_back < 25.0:
         return
 
     w, h = 44, 95
@@ -195,8 +197,8 @@ def draw_train_3d(o):
         (f_tl[0], f_tl[1]), (f_tr[0], f_tr[1]), (b_tr[0], b_tr[1]), (b_tl[0], b_tl[1])
     ])
 
-    # Frente do comboio
-    if o["z"] > -120:
+    # Frente do comboio (só desenha se ainda não passou pela câmara)
+    if o["z"] > 25.0:
         pygame.draw.polygon(screen, (192, 57, 43), [
             (f_bl[0], f_bl[1]), (f_br[0], f_br[1]), (f_tr[0], f_tr[1]), (f_tl[0], f_tl[1])
         ])
@@ -217,6 +219,9 @@ def draw_train_3d(o):
         pygame.draw.circle(screen, (255, 249, 196), (int(l_right[0]), int(l_right[1])), max(2, int(6 * l_right[2])))
 
 def draw_barrier_3d(o):
+    if o["z"] < 25.0:
+        return
+
     w = 46
     b_l = project(o["x"] - w, 0, o["z"])
     b_r = project(o["x"] + w, 0, o["z"])
@@ -253,6 +258,9 @@ def draw_barrier_3d(o):
         pygame.draw.rect(screen, (44, 62, 80), (t_l[0], t_l[1], bar_w, bar_h), 2)
 
 def draw_coin_3d(c):
+    if c["z"] < 25.0:
+        return
+
     px, py, sc = project(c["x"], 26, c["z"])
     spin = abs(math.cos(pygame.time.get_ticks() * 0.006 + c["z"] * 0.02))
     rx = max(3, int(14 * sc * spin))
@@ -341,7 +349,7 @@ def update_game():
 
     for b in buildings:
         b["z"] -= speed
-        if b["z"] < 10:
+        if b["z"] < 25:
             b["z"] += MAX_Z
 
     if player["action_timer"] > 0:
@@ -372,7 +380,7 @@ def update_game():
                 game_state = "GAMEOVER"
                 return
 
-        if o["z"] + z_depth < -120:
+        if o["z"] + z_depth < 20:
             obstacles.pop(i)
 
     # Atualizar moedas
@@ -386,7 +394,7 @@ def update_game():
             coin_list.pop(i)
             continue
 
-        if c["z"] < -20:
+        if c["z"] < 20:
             coin_list.pop(i)
 
     # Atualizar partículas
@@ -396,7 +404,7 @@ def update_game():
         pt["y"] += pt["vy"]
         pt["z"] -= speed * 0.5
         pt["life"] -= 1
-        if pt["life"] <= 0:
+        if pt["life"] <= 0 or pt["z"] < 20:
             particles.pop(i)
 
 def draw_hud():

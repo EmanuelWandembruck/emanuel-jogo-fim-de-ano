@@ -19,7 +19,7 @@
         <div id="overlay">
             <h1 id="overlay-title">CORRIDA RETRÔ</h1>
             <p id="overlay-text">Usa as setas ⬅️ e ➡️ para desviar!</p>
-            <button id="start-btn">JOGAR</button>
+            <button id="start-btn" type="button">JOGAR</button>
         </div>
     </div>
 
@@ -34,20 +34,30 @@
         const overlayText = document.getElementById('overlay-text');
         const startBtn = document.getElementById('start-btn');
 
-        // Áudio retrô simples via Web Audio API
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        // Áudio protegido contra bloqueios do navegador
+        let audioCtx = null;
         function playSound(freq, type, duration) {
-            if (audioCtx.state === 'suspended') audioCtx.resume();
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = type;
-            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start();
-            osc.stop(audioCtx.currentTime + duration);
+            try {
+                if (!audioCtx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    audioCtx = new AudioContext();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {
+                // Ignora erro se o navegador bloquear o som
+            }
         }
 
         // Variáveis do jogo
@@ -79,23 +89,19 @@
         });
 
         function drawCar(x, y, color, isPlayer) {
-            // Corpo do carro (estilo pixel art)
             ctx.fillStyle = color;
             ctx.fillRect(x + 4, y, 32, 64);
             ctx.fillRect(x, y + 12, 40, 40);
 
-            // Vidros
             ctx.fillStyle = '#1a1a2e';
             ctx.fillRect(x + 8, y + (isPlayer ? 16 : 36), 24, 12);
 
-            // Rodas
             ctx.fillStyle = '#000';
             ctx.fillRect(x - 4, y + 8, 6, 14);
             ctx.fillRect(x + 38, y + 8, 6, 14);
             ctx.fillRect(x - 4, y + 42, 6, 14);
             ctx.fillRect(x + 38, y + 42, 6, 14);
 
-            // Faróis
             ctx.fillStyle = isPlayer ? '#fff200' : '#ff3838';
             const lightY = isPlayer ? y : y + 60;
             ctx.fillRect(x + 6, lightY, 6, 4);
@@ -103,16 +109,13 @@
         }
 
         function drawRoad() {
-            // Asfalto
             ctx.fillStyle = '#2f3542';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // Bermas (estilo pixel)
             ctx.fillStyle = '#2ed573';
             ctx.fillRect(0, 0, 24, canvas.height);
             ctx.fillRect(canvas.width - 24, 0, 24, canvas.height);
 
-            // Faixas da pista
             ctx.fillStyle = '#ffffff';
             roadOffset = (roadOffset + speed) % 40;
             for (let y = -40; y < canvas.height; y += 40) {
@@ -132,23 +135,19 @@
         function update() {
             if (!gameRunning) return;
 
-            // Movimento do jogador
             if (keys.ArrowLeft && player.x > 28) player.x -= player.speed;
             if (keys.ArrowRight && player.x < canvas.width - player.width - 28) player.x += player.speed;
 
-            // Gerar inimigos
             if (Math.random() < 0.02 + (level * 0.005)) {
                 if (enemies.length === 0 || enemies[enemies.length - 1].y > 130) {
                     spawnEnemy();
                 }
             }
 
-            // Atualizar inimigos e colisões
             for (let i = enemies.length - 1; i >= 0; i--) {
                 let e = enemies[i];
                 e.y += speed;
 
-                // Verificar colisão
                 if (
                     player.x < e.x + e.width &&
                     player.x + player.width > e.x &&
@@ -157,4 +156,80 @@
                 ) {
                     enemies.splice(i, 1);
                     lives--;
-                    playSound(120, 'sawtooth', 0.
+                    playSound(120, 'sawtooth', 0.3);
+                    updateHUD();
+                    if (lives <= 0) {
+                        gameOver();
+                        return;
+                    }
+                    continue;
+                }
+
+                if (e.y > canvas.height) {
+                    enemies.splice(i, 1);
+                    score += 10;
+                    playSound(520, 'square', 0.08);
+                    if (score % 100 === 0) {
+                        level++;
+                        speed += 0.8;
+                        playSound(780, 'square', 0.2);
+                    }
+                    updateHUD();
+                }
+            }
+        }
+
+        function draw() {
+            drawRoad();
+            drawCar(player.x, player.y, '#ff4757', true);
+            enemies.forEach(e => drawCar(e.x, e.y, e.color, false));
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            if (gameRunning) animationId = requestAnimationFrame(gameLoop);
+        }
+
+        function updateHUD() {
+            scoreEl.textContent = score;
+            levelEl.textContent = level;
+            livesEl.textContent = '❤️'.repeat(Math.max(0, lives));
+        }
+
+        function startGame() {
+            if (animationId) cancelAnimationFrame(animationId);
+            score = 0;
+            level = 1;
+            lives = 3;
+            speed = 4;
+            enemies = [];
+            player.x = 140;
+            gameRunning = true;
+            
+            // Esconde o menu mesmo que o CSS não tenha carregado
+            overlay.classList.add('hidden');
+            overlay.style.display = 'none';
+            
+            updateHUD();
+            playSound(440, 'square', 0.15);
+            gameLoop();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+            overlayTitle.textContent = 'FIM DE JOGO';
+            overlayText.textContent = `Pontuação Final: ${score}`;
+            startBtn.textContent = 'JOGAR NOVAMENTE';
+            
+            overlay.classList.remove('hidden');
+            overlay.style.display = 'flex';
+        }
+
+        startBtn.addEventListener('click', startGame);
+        drawRoad();
+        drawCar(player.x, player.y, '#ff4757', true);
+    </script>
+</body>
+</html>
